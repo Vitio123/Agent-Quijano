@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Agente Quijano</title>
+<style>
+  :root {
+    --bg: #1a1915; --panel: #22211c; --border: #3a382f;
+    --text: #e8e6dd; --dim: #9b988c; --accent: #d97757;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", sans-serif; display: flex; height: 100vh; }
+  /* barra lateral */
+  aside { width: 260px; background: var(--panel); border-right: 1px solid var(--border); padding: 16px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+  aside h1 { font-size: 22px; font-family: Georgia, serif; margin-bottom: 12px; }
+  aside h1 span { color: var(--accent); }
+  #nueva { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 9px; cursor: pointer; font-size: 14px; }
+  .carpeta { padding: 8px 10px; border-radius: 8px; cursor: pointer; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .carpeta:hover, .carpeta.activa { background: var(--border); color: var(--text); }
+  /* zona principal */
+  main { flex: 1; display: flex; flex-direction: column; }
+  #chat { flex: 1; overflow-y: auto; padding: 28px 12%; }
+  .turno { margin-bottom: 20px; }
+  .turno .rol { font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+  .turno.usuario .cuerpo { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; }
+  .turno .cuerpo { white-space: pre-wrap; word-wrap: break-word; }
+  .turno.ia .rol::before { content: "✳ "; color: var(--accent); }
+  /* zona de entrada */
+  #entrada { padding: 14px 12% 22px; }
+  #caja { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
+  textarea { width: 100%; background: none; border: 0; color: var(--text); font: inherit; resize: none; outline: none; min-height: 54px; }
+  #controles { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; font-size: 13px; }
+  #enviar { margin-left: auto; background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 7px 18px; cursor: pointer; }
+  #enviar:disabled { opacity: .5; cursor: wait; }
+  #capturas { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  #capturas img { height: 52px; border-radius: 6px; border: 1px solid var(--border); }
+  #estado { font-size: 12px; color: var(--dim); padding: 4px 12%; }
+  #adjuntar { background: none; border: 1px solid var(--border); color: var(--dim); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  .etiqueta { font-size: 11px; color: var(--dim); }
+</style>
+</head>
+<body>
+<aside>
+  <h1><span>✳</span> Quijano</h1>
+  <button id="nueva">+ Nuevo mensaje</button>
+  <div id="lista"></div>
+</aside>
+<main>
+  <div id="chat"><div style="color:var(--dim);text-align:center;margin-top:20vh">
+    <div style="font-family:Georgia,serif;font-size:30px;color:var(--text)">Vitio returns!</div>
+    <p>Elige o crea una carpeta de mensaje para empezar.</p>
+  </div></div>
+  <div id="estado"></div>
+  <div id="entrada">
+    <div id="caja">
+      <textarea id="texto" placeholder="¿Cómo puedo ayudarte hoy? (Ctrl+V pega capturas)"></textarea>
+      <div id="capturas"></div>
+      <div id="controles">
+        <span class="etiqueta">Modelo</span>
+        <select id="modelo"><option>sonnet</option><option>opus</option><option>haiku</option></select>
+        <span class="etiqueta">Esfuerzo</span>
+        <select id="esfuerzo"><option>THINK</option><option>DEEPLY THINK</option><option>ULTRATHINK</option></select>
+        <span class="etiqueta">CAVEMAN</span>
+        <select id="caveman"><option>lite</option><option selected>full</option><option>ultra</option></select>
+        <button id="adjuntar">📎 Archivo</button>
+        <input type="file" id="archivo" hidden>
+        <button id="enviar">Enviar</button>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+let carpetaActiva = null;
+const $ = id => document.getElementById(id);
+
+async function api(ruta, opciones) {
+  const r = await fetch("/api/" + ruta, opciones);
+  return r.json();
+}
+
+async function cargarCarpetas() {
+  const lista = await api("carpetas");
+  $("lista").innerHTML = "";
+  for (const c of lista) {
+    const d = document.createElement("div");
+    d.className = "carpeta" + (c === carpetaActiva ? " activa" : "");
+    d.textContent = c;
+    d.onclick = () => abrir(c);
+    $("lista").appendChild(d);
+  }
+}
+
+async function abrir(c) {
+  carpetaActiva = c;
+  cargarCarpetas();
+  const turnos = await api("conversacion?carpeta=" + encodeURIComponent(c));
+  $("chat").innerHTML = "";
+  for (const t of turnos) pintar(t.rol, t.texto, t.fecha);
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+function pintar(rol, texto, fecha) {
+  const d = document.createElement("div");
+  d.className = "turno " + (rol === "USUARIO" ? "usuario" : "ia");
+  d.innerHTML = `<div class="rol">${rol === "USUARIO" ? "Tú" : "Claude"} <small>${fecha || ""}</small></div><div class="cuerpo"></div>`;
+  d.querySelector(".cuerpo").textContent = texto;
+  $("chat").appendChild(d);
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+$("nueva").onclick = async () => {
+  const nombre = prompt("Nombre de la carpeta del mensaje (vacío = la IA le pone nombre):") || "";
+  const r = await api("carpetas", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ nombre }) });
+  abrir(r.carpeta);
+};
+
+// Ctrl+V pega capturas -> carpeta screenshot/
+document.addEventListener("paste", async e => {
+  if (!carpetaActiva) return;
+  for (const item of e.clipboardData.items) {
+    if (item.type.startsWith("image/")) {
+      const lector = new FileReader();
+      lector.onload = async () => {
+        await api("screenshot", { method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({ carpeta: carpetaActiva, imagen: lector.result }) });
+        const img = document.createElement("img");
+        img.src = lector.result;
+        $("capturas").appendChild(img);
+        $("estado").textContent = "Captura guardada en screenshot/ (OCR al enviar)";
+      };
+      lector.readAsDataURL(item.getAsFile());
+    }
+  }
+});
+
+$("adjuntar").onclick = () => $("archivo").click();
+$("archivo").onchange = async () => {
+  if (!carpetaActiva || !$("archivo").files[0]) return;
+  const fd = new FormData();
+  fd.append("archivo", $("archivo").files[0]);
+  fd.append("carpeta", carpetaActiva);
+  await fetch("/api/adjunto", { method: "POST", body: fd });
+  $("estado").textContent = "Adjunto guardado (se convierte a texto al enviar)";
+};
+
+$("enviar").onclick = async () => {
+  const texto = $("texto").value.trim();
+  if (!texto) return;
+  if (!carpetaActiva) { $("nueva").click(); if (!carpetaActiva) return; }
+  pintar("USUARIO", texto, "");
+  $("texto").value = ""; $("capturas").innerHTML = "";
+  $("enviar").disabled = true;
+  $("estado").textContent = "Optimizando en tu PC y consultando a Claude…";
+  try {
+    const r = await api("mensaje", { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ carpeta: carpetaActiva, texto,
+        modelo: $("modelo").value, esfuerzo: $("esfuerzo").value, caveman: $("caveman").value }) });
+    pintar("IA", r.respuesta, "");
+    if (r.archivos_creados.length) $("estado").textContent = "Archivos creados: " + r.archivos_creados.join(", ");
+    else $("estado").textContent = "";
+    if (r.carpeta !== carpetaActiva) { carpetaActiva = r.carpeta; cargarCarpetas(); }
+  } catch (e) {
+    $("estado").textContent = "Error: " + e;
+  }
+  $("enviar").disabled = false;
+};
+
+$("texto").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("enviar").click(); }
+});
+
+cargarCarpetas();
+</script>
+</body>
+</html>
